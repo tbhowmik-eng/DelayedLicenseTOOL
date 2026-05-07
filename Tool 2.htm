@@ -1,0 +1,740 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Delayed Driver Licensure Decision-Support Toolkit</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+  <script src="https://cdn.jsdelivr.net/npm/topojson-client@3"></script>
+  <script defer src="https://unpkg.com/lucide@0.344.0"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.13.3/dist/cdn.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+
+  <style>
+    body { font-family: Inter, sans-serif; }
+    [x-cloak] { display: none !important; }
+    .state { cursor: pointer; stroke: rgba(15,23,42,.25); stroke-width: .7; transition: .15s ease; }
+    .state:hover { opacity: .85; stroke-width: 1.2; }
+    .state.in-scope { fill: rgba(37,99,235,.45); }
+    .state.out-scope { fill: rgba(15,23,42,.08); }
+    .state.selected { fill: rgba(37,99,235,.90); stroke: #1e3a8a; stroke-width: 1.4; }
+    .tooltip {
+      position: fixed; display: none; pointer-events: none; z-index: 9999;
+      background: rgba(15,23,42,.95); color: white; font-size: 12px;
+      padding: 6px 8px; border-radius: 8px;
+    }
+  </style>
+</head>
+
+<body class="bg-slate-50 text-slate-800" x-data="licensureToolkit()" x-init="init()" x-cloak>
+<div class="flex h-screen overflow-hidden">
+
+  <!-- SIDEBAR -->
+  <aside class="w-72 bg-slate-900 text-white flex flex-col shrink-0">
+    <div class="p-6 border-b border-slate-700">
+      <h1 class="text-xl font-extrabold text-blue-400">Delayed Licensure Toolkit</h1>
+      <p class="text-xs text-slate-400 mt-1">Licensing Burden → Mobility Context → Licensure Timing</p>
+      <span class="inline-block mt-3 text-[10px] uppercase tracking-wider bg-blue-900 text-blue-200 px-2 py-1 rounded">AAAFTS Research Tool</span>
+    </div>
+
+    <nav class="flex-1 p-4 space-y-1">
+      <template x-for="item in navItems" :key="item.id">
+        <button @click="activeTab = item.id; $nextTick(() => renderCharts())"
+          class="w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-semibold transition"
+          :class="activeTab === item.id ? 'bg-blue-600 text-white' : 'text-slate-400 hover:bg-slate-800 hover:text-white'">
+          <i :data-lucide="item.icon" class="w-4 h-4"></i>
+          <span x-text="item.label"></span>
+        </button>
+      </template>
+    </nav>
+
+    <div class="p-4 border-t border-slate-700 bg-slate-800">
+      <p class="text-xs font-semibold">Decision-Support Prototype</p>
+      <p class="text-[10px] text-slate-400 mt-1">Scenario analysis, state comparison, and implementation guidance</p>
+    </div>
+  </aside>
+
+  <!-- MAIN -->
+  <main class="flex-1 overflow-y-auto">
+    <div class="p-4 space-y-4">
+
+      <!-- MAP DASHBOARD -->
+      <section x-show="activeTab === 'map'" class="space-y-3">
+        <div class="grid grid-cols-1 xl:grid-cols-2 gap-4 min-h-[680px]">
+
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-3 flex flex-col min-h-0">
+            <div class="flex items-center justify-between mb-2 shrink-0">
+              <h3 class="text-sm font-bold text-slate-800">National Delayed Licensure Map</h3>
+              <span class="text-[10px] px-2 py-1 rounded-full bg-blue-100 text-blue-700 font-bold">Case-study states</span>
+            </div>
+            <div id="usMap" class="flex-1 rounded-lg bg-slate-50 border border-slate-200 overflow-hidden min-h-[420px]"></div>
+            <div class="flex gap-4 mt-2 text-[11px] text-slate-500 shrink-0">
+              <span class="flex items-center gap-2"><span class="w-3 h-3 rounded-full bg-blue-400"></span> Included</span>
+              <span class="flex items-center gap-2"><span class="w-3 h-3 rounded-full bg-slate-200"></span> Not selected</span>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-3 flex flex-col justify-between min-h-0">
+            <div>
+              <div class="flex items-start justify-between gap-3">
+                <div>
+                  <h3 class="text-base font-extrabold text-slate-800" x-text="selectedState.name + ' Licensure Snapshot'"></h3>
+                  <p class="text-xs text-slate-500 mt-1 leading-snug" x-text="selectedState.summary"></p>
+                </div>
+                <span class="text-[10px] px-2 py-1 rounded-full bg-emerald-100 text-emerald-700 font-bold whitespace-nowrap" x-text="selectedState.context"></span>
+              </div>
+
+              <div class="grid grid-cols-2 gap-2 mt-3">
+                <div class="bg-blue-50 border border-blue-100 rounded-lg p-4">
+                  <p class="text-[10px] font-bold text-blue-700 uppercase">Avg. age at first license</p>
+                  <p class="text-4xl font-extrabold text-blue-800 mt-1" x-text="selectedState.avgAge"></p>
+                </div>
+                <div class="bg-emerald-50 border border-emerald-100 rounded-lg p-4">
+                  <p class="text-[10px] font-bold text-emerald-700 uppercase">Licensed after age 18</p>
+                  <p class="text-4xl font-extrabold text-emerald-800 mt-1" x-text="selectedState.after18 + '%'"></p>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-3 gap-2 mt-3">
+                <div class="bg-slate-50 border rounded-lg p-3">
+                  <p class="text-[10px] text-slate-400 font-bold uppercase">LFI</p>
+                  <p class="text-2xl font-extrabold mt-1" x-text="selectedState.lfi.toFixed(2)"></p>
+                  <p class="text-[11px] text-slate-500">Licensure friction</p>
+                </div>
+                <div class="bg-slate-50 border rounded-lg p-3">
+                  <p class="text-[10px] text-slate-400 font-bold uppercase">MSI</p>
+                  <p class="text-2xl font-extrabold mt-1" x-text="selectedState.msi.toFixed(2)"></p>
+                  <p class="text-[11px] text-slate-500">Mobility alternatives</p>
+                </div>
+                <div class="bg-slate-50 border rounded-lg p-3">
+                  <p class="text-[10px] text-slate-400 font-bold uppercase">Unlicensed 18–24</p>
+                  <p class="text-2xl font-extrabold mt-1" x-text="selectedState.unlicensed + '%'"></p>
+                  <p class="text-[11px] text-slate-500">Estimated share</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="mt-3 h-[250px]">
+              <div class="flex items-center justify-between mb-1">
+                <h3 class="text-sm font-bold text-slate-800">Licensure Timing Indicators</h3>
+                <span class="text-[10px] text-slate-500">Selected state</span>
+              </div>
+              <canvas id="timingChart"></canvas>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-3 min-h-0">
+            <h3 class="text-sm font-bold text-slate-800 mb-3">Licensing Requirement Snapshot</h3>
+            <div class="grid grid-cols-2 gap-3 text-sm">
+              <template x-for="item in requirementSnapshot()" :key="item.label">
+                <div class="bg-slate-50 border rounded-lg p-3">
+                  <p class="text-[10px] uppercase text-slate-400 font-bold" x-text="item.label"></p>
+                  <p class="font-extrabold mt-1" x-text="item.value"></p>
+                </div>
+              </template>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-3 min-h-0">
+            <h3 class="text-sm font-bold text-slate-800 mb-3">Top Reported Reasons for Delay</h3>
+            <div class="space-y-3">
+              <template x-for="metric in barrierMetrics()" :key="metric.label">
+                <div>
+                  <div class="flex justify-between text-xs mb-1">
+                    <span class="font-semibold text-slate-600" x-text="metric.label"></span>
+                    <span class="font-mono text-slate-500" x-text="metric.value + '%'"></span>
+                  </div>
+                  <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                    <div class="h-full rounded-full bg-blue-600 transition-all" :style="`width:${metric.value}%`"></div>
+                  </div>
+                </div>
+              </template>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- LFI EXPLORER -->
+      <section x-show="activeTab === 'lfi'" class="space-y-6">
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div class="bg-white rounded-xl border shadow-sm p-6">
+            <h3 class="font-bold text-lg mb-1">Licensure Friction Index</h3>
+            <p class="text-sm text-slate-500 mb-4">The LFI summarizes the relative burden of licensing pathways across states.</p>
+            <canvas id="lfiChart" height="190"></canvas>
+          </div>
+
+          <div class="bg-white rounded-xl border shadow-sm p-6">
+            <h3 class="font-bold text-lg mb-1" x-text="selectedState.name + ' LFI Components'"></h3>
+            <p class="text-sm text-slate-500 mb-4">Component-level scores identify whether time, cost, training, or procedural complexity is driving overall friction.</p>
+            <canvas id="lfiComponentChart" height="190"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <!-- MSI EXPLORER -->
+      <section x-show="activeTab === 'msi'" class="space-y-6">
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div class="bg-white rounded-xl border shadow-sm p-6">
+            <h3 class="font-bold text-lg mb-1">Mobility Substitution Index</h3>
+            <p class="text-sm text-slate-500 mb-4">The MSI reflects the extent to which non-driving travel options may reduce dependence on early licensure.</p>
+            <canvas id="msiChart" height="190"></canvas>
+          </div>
+
+          <div class="bg-white rounded-xl border shadow-sm p-6">
+            <h3 class="font-bold text-lg mb-1" x-text="selectedState.name + ' Mobility Context'"></h3>
+            <p class="text-sm text-slate-500 mb-4">Higher values indicate stronger availability of transportation alternatives.</p>
+            <canvas id="msiComponentChart" height="190"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <!-- SURVEY -->
+      <section x-show="activeTab === 'survey'" class="space-y-6">
+        <div class="bg-white rounded-xl border shadow-sm p-6">
+          <div class="flex items-start justify-between gap-4 mb-5">
+            <div>
+              <h3 class="font-bold text-lg">Comprehensive Survey Insights</h3>
+              <p class="text-sm text-slate-500 mt-1">Survey responses are organized to show licensure timing, barriers, mobility behavior, awareness, preparedness, household influence, and scenario sensitivity.</p>
+            </div>
+            <span class="text-[10px] uppercase tracking-wider bg-blue-100 text-blue-700 px-3 py-1 rounded-full font-bold" x-text="selectedState.name"></span>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-6 gap-3 mb-6">
+            <template x-for="card in surveySummaryCards()" :key="card.label">
+              <div class="bg-slate-50 border rounded-xl p-4">
+                <p class="text-[10px] uppercase text-slate-400 font-bold" x-text="card.label"></p>
+                <p class="text-2xl font-extrabold mt-1" x-text="card.value"></p>
+                <p class="text-[11px] text-slate-500 mt-1" x-text="card.note"></p>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div class="bg-white rounded-xl border shadow-sm p-6">
+            <h3 class="font-bold text-lg mb-1">Licensure Pathway and Timing</h3>
+            <p class="text-sm text-slate-500 mb-4">Distribution of respondents by licensing status and timing pathway.</p>
+            <canvas id="surveyPathwayChart" height="190"></canvas>
+          </div>
+
+          <div class="bg-white rounded-xl border shadow-sm p-6">
+            <h3 class="font-bold text-lg mb-1">Reasons for Delayed Licensure</h3>
+            <p class="text-sm text-slate-500 mb-4">Major reported reasons for delaying, postponing, or not pursuing licensure.</p>
+            <canvas id="surveyBarrierChart" height="190"></canvas>
+          </div>
+
+          <div class="bg-white rounded-xl border shadow-sm p-6">
+            <h3 class="font-bold text-lg mb-1">Mobility Behavior and Travel Alternatives</h3>
+            <p class="text-sm text-slate-500 mb-4">Travel behavior measures help identify whether delay reflects lower driving dependence or practical licensing barriers.</p>
+            <canvas id="surveyMobilityChart" height="190"></canvas>
+          </div>
+
+          <div class="bg-white rounded-xl border shadow-sm p-6">
+            <h3 class="font-bold text-lg mb-1">Awareness and Perceived Burden</h3>
+            <p class="text-sm text-slate-500 mb-4">Measures of awareness, perceived complexity, and perceived difficulty of licensing requirements.</p>
+            <canvas id="surveyAwarenessChart" height="190"></canvas>
+          </div>
+
+          <div class="bg-white rounded-xl border shadow-sm p-6">
+            <h3 class="font-bold text-lg mb-1">Attitudes and Preparedness</h3>
+            <p class="text-sm text-slate-500 mb-4">Attitudinal measures distinguish readiness, interest in driving, confidence, and perceived need.</p>
+            <canvas id="attitudeChart" height="190"></canvas>
+          </div>
+
+          <div class="bg-white rounded-xl border shadow-sm p-6">
+            <h3 class="font-bold text-lg mb-1">Household and Social Influence</h3>
+            <p class="text-sm text-slate-500 mb-4">Household support, vehicle access, family scheduling, and peer influence may shape licensure timing.</p>
+            <canvas id="surveyHouseholdChart" height="190"></canvas>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-xl border shadow-sm p-6">
+          <h3 class="font-bold text-lg mb-1">Scenario-Based Choice Experiment Results</h3>
+          <p class="text-sm text-slate-500 mb-4">Estimated likelihood of earlier licensure under alternative policy, cost, training, and mobility scenarios.</p>
+          <canvas id="surveyScenarioChart" height="100"></canvas>
+        </div>
+      </section>
+
+      <!-- SIMULATOR -->
+      <section x-show="activeTab === 'simulator'" class="space-y-6">
+        <div class="bg-slate-900 rounded-2xl shadow-xl overflow-hidden">
+          <div class="p-6 border-b border-slate-700">
+            <h3 class="text-white font-bold text-lg">Licensure Timing Scenario Simulator</h3>
+            <p class="text-xs text-slate-400 mt-1">Adjust licensing and mobility conditions to estimate likely change in delayed licensure.</p>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-2">
+            <div class="p-6 space-y-5 border-r border-slate-700">
+              <div>
+                <label class="text-xs text-slate-300 font-semibold">Scenario Type</label>
+                <select x-model="sim.scenario" class="w-full mt-1 p-2 rounded bg-slate-800 border border-slate-700 text-white text-sm">
+                  <option>Reduce licensing cost</option>
+                  <option>Expand online driver education</option>
+                  <option>Improve testing access</option>
+                  <option>Shorten procedural burden</option>
+                  <option>Improve mobility alternatives</option>
+                </select>
+              </div>
+
+              <template x-for="control in controls" :key="control.key">
+                <div>
+                  <div class="flex justify-between text-xs mb-1">
+                    <span class="text-slate-300" x-text="control.label"></span>
+                    <span class="text-blue-300 font-mono" x-text="sim[control.key] + '/5'"></span>
+                  </div>
+                  <input type="range" min="1" max="5" step="1" x-model.number="sim[control.key]" class="w-full accent-blue-500">
+                </div>
+              </template>
+            </div>
+
+            <div class="p-6 text-white space-y-5">
+              <p class="text-xs uppercase tracking-widest text-slate-400 font-bold">Estimated Output</p>
+              <div>
+                <div class="flex items-end gap-3">
+                  <h2 class="text-5xl font-extrabold text-emerald-400" x-text="estimatedReduction() + '%'"></h2>
+                  <span class="text-xs text-slate-400 mb-2">estimated reduction in delayed licensure probability</span>
+                </div>
+                <div class="w-full h-3 bg-slate-800 rounded-full mt-3 overflow-hidden">
+                  <div class="h-full bg-emerald-500 rounded-full transition-all" :style="`width:${estimatedReduction()}%`"></div>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-2 gap-3">
+                <template x-for="item in simulatorOutputs()" :key="item.label">
+                  <div class="bg-slate-800 border border-slate-700 rounded-xl p-4">
+                    <p class="text-xs text-slate-400" x-text="item.label"></p>
+                    <p class="text-xl font-extrabold mt-1" x-text="item.value"></p>
+                  </div>
+                </template>
+              </div>
+
+              <div class="bg-blue-950/60 border border-blue-800 rounded-xl p-4">
+                <p class="text-xs font-bold text-blue-200 mb-1">Interpretation</p>
+                <p class="text-sm text-slate-300 leading-relaxed" x-text="interpretation()"></p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- COMPARE -->
+      <section x-show="activeTab === 'compare'" class="space-y-6">
+        <div class="bg-white rounded-xl border shadow-sm p-6">
+          <h3 class="font-bold text-lg mb-1">State Comparison Dashboard</h3>
+          <p class="text-sm text-slate-500 mb-4">Compare states by licensure timing, LFI, MSI, and reported barriers.</p>
+          <canvas id="compareChart" height="120"></canvas>
+        </div>
+
+        <div class="bg-white rounded-xl border shadow-sm p-6 overflow-x-auto">
+          <table class="w-full text-sm border-collapse">
+            <thead>
+              <tr class="bg-slate-50 text-slate-600">
+                <th class="p-3 border text-left">State</th>
+                <th class="p-3 border">Avg. Age</th>
+                <th class="p-3 border">After 18</th>
+                <th class="p-3 border">LFI</th>
+                <th class="p-3 border">MSI</th>
+                <th class="p-3 border text-left">Primary Barrier</th>
+              </tr>
+            </thead>
+            <tbody>
+              <template x-for="row in stateRows()" :key="row.abbr">
+                <tr>
+                  <td class="p-3 border font-semibold" x-text="row.name"></td>
+                  <td class="p-3 border text-center" x-text="row.avgAge"></td>
+                  <td class="p-3 border text-center" x-text="row.after18 + '%'"></td>
+                  <td class="p-3 border text-center" x-text="row.lfi.toFixed(2)"></td>
+                  <td class="p-3 border text-center" x-text="row.msi.toFixed(2)"></td>
+                  <td class="p-3 border text-slate-600" x-text="topBarrier(row)"></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- GUIDANCE -->
+      <section x-show="activeTab === 'guidance'" class="space-y-6">
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div class="bg-white rounded-xl border shadow-sm p-6">
+            <h3 class="font-bold text-lg mb-4">Policy Guidance Builder</h3>
+
+            <label class="text-xs font-bold text-slate-500">Primary Barrier</label>
+            <select x-model="plan.barrier" class="w-full mt-1 mb-4 p-2 border rounded text-sm">
+              <option>High driver education cost</option>
+              <option>High insurance or vehicle ownership cost</option>
+              <option>Limited testing access</option>
+              <option>Long permit or supervised practice burden</option>
+              <option>Low perceived need for driving</option>
+            </select>
+
+            <label class="text-xs font-bold text-slate-500">Community Context</label>
+            <select x-model="plan.context" class="w-full mt-1 mb-4 p-2 border rounded text-sm">
+              <option>Urban / high mobility alternatives</option>
+              <option>Suburban / moderate mobility alternatives</option>
+              <option>Rural / low mobility alternatives</option>
+            </select>
+
+            <label class="text-xs font-bold text-slate-500">Licensing Structure</label>
+            <select x-model="plan.structure" class="w-full mt-1 mb-4 p-2 border rounded text-sm">
+              <option>High LFI</option>
+              <option>Moderate LFI</option>
+              <option>Low LFI</option>
+            </select>
+
+            <button @click="generatePlan()" class="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-bold">Generate Recommendation</button>
+          </div>
+
+          <div class="bg-white rounded-xl border shadow-sm p-6">
+            <h3 class="font-bold text-lg mb-4">Copy-Ready Guidance</h3>
+            <pre class="whitespace-pre-wrap text-xs leading-relaxed bg-slate-50 border rounded-xl p-4 min-h-[300px]" x-text="plan.output"></pre>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+</div>
+
+<div id="tooltip" class="tooltip"></div>
+
+<script>
+function licensureToolkit() {
+  return {
+    activeTab: 'map',
+    selectedAbbr: 'OR',
+    timingChart: null,
+    lfiChart: null,
+    lfiComponentChart: null,
+    msiChart: null,
+    msiComponentChart: null,
+    surveyBarrierChart: null,
+    attitudeChart: null,
+    surveyPathwayChart: null,
+    surveyMobilityChart: null,
+    surveyAwarenessChart: null,
+    surveyHouseholdChart: null,
+    surveyScenarioChart: null,
+    compareChart: null,
+
+    navItems: [
+      { id: 'map', label: 'National Map', icon: 'map' },
+      { id: 'lfi', label: 'Licensing Burden', icon: 'sliders-horizontal' },
+      { id: 'msi', label: 'Mobility Context', icon: 'route' },
+      { id: 'survey', label: 'Survey Insights', icon: 'clipboard-list' },
+      { id: 'simulator', label: 'Scenario Simulator', icon: 'activity' },
+      { id: 'compare', label: 'Compare States', icon: 'bar-chart-2' },
+      { id: 'guidance', label: 'Guidance Builder', icon: 'file-text' }
+    ],
+
+    states: {
+      OR: {
+        name:'Oregon', context:'Moderate LFI / High MSI', summary:'Delayed licensure appears shaped by moderate licensing burden, strong urban mobility alternatives, and cost-related barriers.',
+        avgAge:18.9, after18:41, unlicensed:18, lfi:0.58, msi:0.67,
+        requirements:{permit:'6 months', supervised:'50–100 hours', education:'Required or additional practice', testing:'Standard knowledge/road test', fees:'Moderate', insurance:'Moderate'},
+        lfiComponents:{Time:0.55, Cost:0.52, Training:0.63, Testing:0.48, Complexity:0.60},
+        msiComponents:{Transit:0.72, Walkability:0.68, Density:0.64, Accessibility:0.70, Alternatives:0.61},
+        barriers:{'Insurance / vehicle cost':58, 'Driver education cost':46, 'Limited need to drive':54, 'Testing access':28, 'Family scheduling':35},
+        pathway:{'Licensed before 18':39, 'Licensed at 18+':41, 'Currently unlicensed':18, 'Permit only':2},
+        mobilitySurvey:{'Transit use':57, 'Rideshare reliance':42, 'Walking/biking':48, 'Household vehicle access':63, 'Need car for work/school':59},
+        awareness:{'Aware of GDL rules':46, 'Understand permit process':52, 'Perceive process as difficult':49, 'Know testing requirements':58, 'Know driver education rules':44},
+        attitudes:{'Need for driving':62, 'Driving confidence':49, 'Perceived readiness':52, 'Transit reliance':57, 'Interest in driving':61},
+        household:{'Parent/family support':54, 'Vehicle available for practice':48, 'Adult available to supervise':45, 'Peer influence':31, 'Scheduling constraints':35},
+        scenarios:{'Lower education cost':42, 'Online training option':36, 'Shorter test wait time':31, 'Lower insurance burden':45, 'Better transit access':18, 'Clearer licensing information':27}
+      },
+      CA: {
+        name:'California', context:'High LFI / High MSI', summary:'Delayed licensure may reflect both higher licensing-related burden and availability of alternative travel options in many urban areas.',
+        avgAge:19.2, after18:47, unlicensed:21, lfi:0.71, msi:0.74,
+        requirements:{permit:'6 months', supervised:'50 hours', education:'Required under 18', testing:'Multiple steps', fees:'Moderate-high', insurance:'High'},
+        lfiComponents:{Time:0.64, Cost:0.76, Training:0.74, Testing:0.61, Complexity:0.71},
+        msiComponents:{Transit:0.78, Walkability:0.76, Density:0.81, Accessibility:0.72, Alternatives:0.65},
+        barriers:{'Insurance / vehicle cost':67, 'Driver education cost':55, 'Limited need to drive':61, 'Testing access':36, 'Family scheduling':39},
+        pathway:{'Licensed before 18':34, 'Licensed at 18+':47, 'Currently unlicensed':21, 'Permit only':3},
+        mobilitySurvey:{'Transit use':64, 'Rideshare reliance':51, 'Walking/biking':55, 'Household vehicle access':58, 'Need car for work/school':54},
+        awareness:{'Aware of GDL rules':43, 'Understand permit process':49, 'Perceive process as difficult':57, 'Know testing requirements':55, 'Know driver education rules':47},
+        attitudes:{'Need for driving':58, 'Driving confidence':46, 'Perceived readiness':48, 'Transit reliance':63, 'Interest in driving':57},
+        household:{'Parent/family support':50, 'Vehicle available for practice':44, 'Adult available to supervise':41, 'Peer influence':34, 'Scheduling constraints':39},
+        scenarios:{'Lower education cost':48, 'Online training option':41, 'Shorter test wait time':38, 'Lower insurance burden':52, 'Better transit access':20, 'Clearer licensing information':30}
+      },
+      FL: {
+        name:'Florida', context:'Moderate LFI / Moderate MSI', summary:'Licensure timing may be influenced by household vehicle access, licensing costs, and regional differences in driving dependence.',
+        avgAge:18.4, after18:34, unlicensed:14, lfi:0.49, msi:0.45,
+        requirements:{permit:'12 months', supervised:'50 hours', education:'Traffic law/substance course', testing:'Standard tests', fees:'Moderate', insurance:'High'},
+        lfiComponents:{Time:0.68, Cost:0.61, Training:0.42, Testing:0.43, Complexity:0.38},
+        msiComponents:{Transit:0.38, Walkability:0.44, Density:0.49, Accessibility:0.47, Alternatives:0.45},
+        barriers:{'Insurance / vehicle cost':62, 'Driver education cost':39, 'Limited need to drive':32, 'Testing access':25, 'Family scheduling':41},
+        pathway:{'Licensed before 18':48, 'Licensed at 18+':34, 'Currently unlicensed':14, 'Permit only':4},
+        mobilitySurvey:{'Transit use':31, 'Rideshare reliance':35, 'Walking/biking':29, 'Household vehicle access':69, 'Need car for work/school':72},
+        awareness:{'Aware of GDL rules':51, 'Understand permit process':56, 'Perceive process as difficult':42, 'Know testing requirements':61, 'Know driver education rules':46},
+        attitudes:{'Need for driving':72, 'Driving confidence':54, 'Perceived readiness':57, 'Transit reliance':31, 'Interest in driving':68},
+        household:{'Parent/family support':59, 'Vehicle available for practice':55, 'Adult available to supervise':52, 'Peer influence':29, 'Scheduling constraints':41},
+        scenarios:{'Lower education cost':35, 'Online training option':30, 'Shorter test wait time':27, 'Lower insurance burden':49, 'Better transit access':13, 'Clearer licensing information':24}
+      },
+      TX: {
+        name:'Texas', context:'Moderate LFI / Low MSI', summary:'Delayed licensure is expected to be more strongly tied to cost, household resources, and access to licensing services than to mobility alternatives.',
+        avgAge:18.2, after18:31, unlicensed:12, lfi:0.53, msi:0.38,
+        requirements:{permit:'6 months', supervised:'30 hours', education:'Required under 18', testing:'Standard tests', fees:'Moderate', insurance:'High'},
+        lfiComponents:{Time:0.52, Cost:0.66, Training:0.58, Testing:0.43, Complexity:0.47},
+        msiComponents:{Transit:0.34, Walkability:0.37, Density:0.42, Accessibility:0.39, Alternatives:0.36},
+        barriers:{'Insurance / vehicle cost':64, 'Driver education cost':49, 'Limited need to drive':24, 'Testing access':31, 'Family scheduling':43},
+        pathway:{'Licensed before 18':53, 'Licensed at 18+':31, 'Currently unlicensed':12, 'Permit only':4},
+        mobilitySurvey:{'Transit use':25, 'Rideshare reliance':30, 'Walking/biking':26, 'Household vehicle access':72, 'Need car for work/school':78},
+        awareness:{'Aware of GDL rules':49, 'Understand permit process':54, 'Perceive process as difficult':45, 'Know testing requirements':59, 'Know driver education rules':50},
+        attitudes:{'Need for driving':78, 'Driving confidence':56, 'Perceived readiness':58, 'Transit reliance':25, 'Interest in driving':71},
+        household:{'Parent/family support':61, 'Vehicle available for practice':58, 'Adult available to supervise':54, 'Peer influence':32, 'Scheduling constraints':43},
+        scenarios:{'Lower education cost':41, 'Online training option':35, 'Shorter test wait time':33, 'Lower insurance burden':51, 'Better transit access':11, 'Clearer licensing information':26}
+      },
+      PA: {
+        name:'Pennsylvania', context:'Moderate LFI / Moderate MSI', summary:'Licensure timing may vary across urban and non-urban regions due to differences in mobility options and licensing service access.',
+        avgAge:18.6, after18:37, unlicensed:16, lfi:0.56, msi:0.51,
+        requirements:{permit:'6 months', supervised:'65 hours', education:'Optional/varies', testing:'Standard tests', fees:'Moderate', insurance:'Moderate'},
+        lfiComponents:{Time:0.58, Cost:0.51, Training:0.45, Testing:0.54, Complexity:0.62},
+        msiComponents:{Transit:0.56, Walkability:0.53, Density:0.50, Accessibility:0.49, Alternatives:0.47},
+        barriers:{'Insurance / vehicle cost':56, 'Driver education cost':38, 'Limited need to drive':44, 'Testing access':32, 'Family scheduling':37},
+        pathway:{'Licensed before 18':44, 'Licensed at 18+':37, 'Currently unlicensed':16, 'Permit only':3},
+        mobilitySurvey:{'Transit use':45, 'Rideshare reliance':37, 'Walking/biking':40, 'Household vehicle access':65, 'Need car for work/school':64},
+        awareness:{'Aware of GDL rules':48, 'Understand permit process':53, 'Perceive process as difficult':46, 'Know testing requirements':57, 'Know driver education rules':41},
+        attitudes:{'Need for driving':66, 'Driving confidence':51, 'Perceived readiness':53, 'Transit reliance':45, 'Interest in driving':63},
+        household:{'Parent/family support':56, 'Vehicle available for practice':51, 'Adult available to supervise':47, 'Peer influence':30, 'Scheduling constraints':37},
+        scenarios:{'Lower education cost':34, 'Online training option':32, 'Shorter test wait time':34, 'Lower insurance burden':43, 'Better transit access':16, 'Clearer licensing information':28}
+      }
+    },
+
+    sim: { scenario:'Reduce licensing cost', educationCost:3, permitBurden:3, testingAccess:3, onlineTraining:3, mobilityAlternatives:3 },
+    controls: [
+      { key:'educationCost', label:'Reduction in Driver Education Cost' },
+      { key:'permitBurden', label:'Reduction in Permit / Practice Burden' },
+      { key:'testingAccess', label:'Improvement in Testing Access' },
+      { key:'onlineTraining', label:'Online / Flexible Training Availability' },
+      { key:'mobilityAlternatives', label:'Strength of Mobility Alternatives' }
+    ],
+
+    plan: { barrier:'High driver education cost', context:'Suburban / moderate mobility alternatives', structure:'Moderate LFI', output:'Select inputs and click “Generate Recommendation.”' },
+
+    get selectedState() { return this.states[this.selectedAbbr]; },
+
+    stateRows() {
+      return Object.entries(this.states).map(([abbr, s]) => ({ abbr, ...s }));
+    },
+
+    requirementSnapshot() {
+      return Object.entries(this.selectedState.requirements).map(([label, value]) => ({ label, value }));
+    },
+
+    barrierMetrics() {
+      return Object.entries(this.selectedState.barriers).map(([label, value]) => ({ label, value }));
+    },
+
+    surveySummaryCards() {
+      const s = this.selectedState;
+      return [
+        { label:'Before 18', value:s.pathway['Licensed before 18'] + '%', note:'Licensed early' },
+        { label:'After 18', value:s.pathway['Licensed at 18+'] + '%', note:'Delayed licensure' },
+        { label:'Unlicensed', value:s.pathway['Currently unlicensed'] + '%', note:'Ages 18–24' },
+        { label:'Top barrier', value:this.topBarrier(s).split(' ')[0], note:this.topBarrier(s) },
+        { label:'GDL awareness', value:s.awareness['Aware of GDL rules'] + '%', note:'Self-reported' },
+        { label:'Scenario gain', value:Math.max(...Object.values(s.scenarios)) + '%', note:'Highest estimated shift' }
+      ];
+    },
+
+    topBarrier(row) {
+      const entries = Object.entries(row.barriers).sort((a,b) => b[1] - a[1]);
+      return entries[0][0];
+    },
+
+    estimatedReduction() {
+      let base = this.sim.educationCost * 4 + this.sim.permitBurden * 3 + this.sim.testingAccess * 3 + this.sim.onlineTraining * 2;
+      if (this.sim.scenario === 'Reduce licensing cost') base += 5;
+      if (this.sim.scenario === 'Expand online driver education') base += 4;
+      if (this.sim.scenario === 'Improve testing access') base += 4;
+      if (this.sim.scenario === 'Improve mobility alternatives') base -= 2;
+      return Math.max(0, Math.min(45, Math.round(base)));
+    },
+
+    simulatorOutputs() {
+      const reduction = this.estimatedReduction();
+      const state = this.selectedState;
+      return [
+        { label:'Delayed licensure probability', value:'-' + reduction + '%' },
+        { label:'Average age at licensure', value:'-' + (reduction / 28).toFixed(2) + ' yrs' },
+        { label:'Licensed before age 18', value:'+' + Math.round(reduction * 0.65) + '%' },
+        { label:'Remaining unlicensed', value:'-' + Math.round(reduction * 0.45) + '%' }
+      ];
+    },
+
+    interpretation() {
+      if (this.sim.scenario === 'Reduce licensing cost') return 'Cost-reduction scenarios are expected to have the strongest effect where driver education, insurance, and vehicle ownership costs are major reported barriers.';
+      if (this.sim.scenario === 'Expand online driver education') return 'Flexible training options may reduce scheduling and access barriers, particularly where in-person driver education is costly or difficult to attend.';
+      if (this.sim.scenario === 'Improve testing access') return 'Improved testing access may reduce procedural delays by shortening appointment wait times and lowering travel burden to licensing offices.';
+      if (this.sim.scenario === 'Improve mobility alternatives') return 'Improved mobility alternatives may reduce dependence on early licensure, so the expected effect on earlier licensing may be smaller or context-dependent.';
+      return 'The estimated response depends on how licensing burden, cost, training access, and local mobility conditions interact.';
+    },
+
+    generatePlan() {
+      this.plan.output = `Delayed Licensure Guidance\n\nPrimary barrier: ${this.plan.barrier}\nCommunity context: ${this.plan.context}\nLicensing structure: ${this.plan.structure}\n\nRecommended approach:\n- Identify whether delayed licensure is primarily associated with licensing cost, procedural burden, training access, or reduced need for driving.\n- Use LFI components to determine which licensing requirements contribute most to friction.\n- Use MSI measures to distinguish delay caused by practical barriers from delay associated with lower dependence on personal driving.\n- Apply survey and choice-experiment findings to estimate which changes are most likely to shift licensure timing.\n- Prioritize targeted strategies such as lower-cost driver education, flexible online training, improved test scheduling, or clearer licensing pathway information.\n\nExpected value:\nThis guidance helps agencies understand not only where delayed licensure is concentrated, but also which policy or program adjustments are most likely to influence licensure timing under different mobility and household contexts.`;
+    },
+
+    selectState(abbr) {
+      if (!this.states[abbr]) return;
+      this.selectedAbbr = abbr;
+      d3.selectAll('.state').classed('selected', d => fipsToAbbr[+d.id] === abbr);
+      this.$nextTick(() => this.renderCharts());
+    },
+
+    initMap() {
+      const mapContainer = d3.select('#usMap');
+      if (mapContainer.empty()) return;
+      mapContainer.selectAll('*').remove();
+      const width = 980, height = 520;
+      const svg = mapContainer.append('svg').attr('viewBox', `0 0 ${width} ${height}`).attr('class', 'w-full h-auto');
+      const projection = d3.geoAlbersUsa().translate([width/2, height/2]).scale(1100);
+      const path = d3.geoPath(projection);
+      const tooltip = d3.select('#tooltip');
+      const included = new Set(Object.keys(this.states));
+      const app = this;
+
+      d3.json('https://cdn.jsdelivr.net/npm/us-atlas@3/states-10m.json').then(us => {
+        const states = topojson.feature(us, us.objects.states).features;
+        svg.append('rect').attr('width', width).attr('height', height).attr('fill', 'rgba(15,23,42,.02)');
+        svg.append('g').selectAll('path').data(states).join('path')
+          .attr('d', path)
+          .attr('class', d => `state ${included.has(fipsToAbbr[+d.id]) ? 'in-scope' : 'out-scope'} ${fipsToAbbr[+d.id] === app.selectedAbbr ? 'selected' : ''}`)
+          .on('mousemove', (event, d) => {
+            const abbr = fipsToAbbr[+d.id];
+            tooltip.style('display','block').style('left', event.clientX + 10 + 'px').style('top', event.clientY + 10 + 'px')
+              .text(`${abbrToName[abbr] || 'Unknown'} (${abbr || '?'})`);
+          })
+          .on('mouseleave', () => tooltip.style('display','none'))
+          .on('click', (event, d) => app.selectState(fipsToAbbr[+d.id]));
+      });
+    },
+
+    renderCharts() {
+      if (window.lucide) lucide.createIcons();
+      setTimeout(() => {
+        if (this.activeTab === 'map') this.renderMapCharts();
+        if (this.activeTab === 'lfi') this.renderLfiCharts();
+        if (this.activeTab === 'msi') this.renderMsiCharts();
+        if (this.activeTab === 'survey') this.renderSurveyCharts();
+        if (this.activeTab === 'compare') this.renderCompareChart();
+      }, 100);
+    },
+
+    makeChart(existing, id, config) {
+      const ctx = document.getElementById(id);
+      if (!ctx) return null;
+      if (existing) existing.destroy();
+      return new Chart(ctx, config);
+    },
+
+    renderMapCharts() {
+      const s = this.selectedState;
+      this.timingChart = this.makeChart(this.timingChart, 'timingChart', {
+        type:'bar',
+        data:{
+          labels:['Avg. age', 'Licensed after 18', 'Unlicensed 18–24', 'LFI', 'MSI'],
+          datasets:[{ label:'Selected state indicators', data:[s.avgAge, s.after18, s.unlicensed, s.lfi*100, s.msi*100] }]
+        },
+        options:{ responsive:true, maintainAspectRatio:false, plugins:{ legend:{ display:false } }, scales:{ y:{ beginAtZero:true } } }
+      });
+    },
+
+    renderLfiCharts() {
+      const rows = this.stateRows();
+      this.lfiChart = this.makeChart(this.lfiChart, 'lfiChart', {
+        type:'bar',
+        data:{ labels:rows.map(d => d.name), datasets:[{ label:'LFI score', data:rows.map(d => d.lfi) }] },
+        options:{ responsive:true, scales:{ y:{ min:0, max:1 } }, plugins:{ legend:{ display:false } } }
+      });
+      this.lfiComponentChart = this.makeChart(this.lfiComponentChart, 'lfiComponentChart', {
+        type:'bar',
+        data:{ labels:Object.keys(this.selectedState.lfiComponents), datasets:[{ label:'Component score', data:Object.values(this.selectedState.lfiComponents) }] },
+        options:{ responsive:true, scales:{ y:{ min:0, max:1 } }, plugins:{ legend:{ display:false } } }
+      });
+    },
+
+    renderMsiCharts() {
+      const rows = this.stateRows();
+      this.msiChart = this.makeChart(this.msiChart, 'msiChart', {
+        type:'bar',
+        data:{ labels:rows.map(d => d.name), datasets:[{ label:'MSI score', data:rows.map(d => d.msi) }] },
+        options:{ responsive:true, scales:{ y:{ min:0, max:1 } }, plugins:{ legend:{ display:false } } }
+      });
+      this.msiComponentChart = this.makeChart(this.msiComponentChart, 'msiComponentChart', {
+        type:'bar',
+        data:{ labels:Object.keys(this.selectedState.msiComponents), datasets:[{ label:'Component score', data:Object.values(this.selectedState.msiComponents) }] },
+        options:{ responsive:true, scales:{ y:{ min:0, max:1 } }, plugins:{ legend:{ display:false } } }
+      });
+    },
+
+    renderSurveyCharts() {
+      this.surveyPathwayChart = this.makeChart(this.surveyPathwayChart, 'surveyPathwayChart', {
+        type:'doughnut',
+        data:{ labels:Object.keys(this.selectedState.pathway), datasets:[{ data:Object.values(this.selectedState.pathway) }] },
+        options:{ responsive:true, plugins:{ legend:{ position:'bottom' } } }
+      });
+      this.surveyBarrierChart = this.makeChart(this.surveyBarrierChart, 'surveyBarrierChart', {
+        type:'bar',
+        data:{ labels:Object.keys(this.selectedState.barriers), datasets:[{ label:'Share reporting barrier (%)', data:Object.values(this.selectedState.barriers) }] },
+        options:{ responsive:true, scales:{ y:{ min:0, max:100, ticks:{ callback:v => v + '%' } } }, plugins:{ legend:{ display:false } } }
+      });
+      this.surveyMobilityChart = this.makeChart(this.surveyMobilityChart, 'surveyMobilityChart', {
+        type:'bar',
+        data:{ labels:Object.keys(this.selectedState.mobilitySurvey), datasets:[{ label:'Survey measure (%)', data:Object.values(this.selectedState.mobilitySurvey) }] },
+        options:{ responsive:true, scales:{ y:{ min:0, max:100, ticks:{ callback:v => v + '%' } } }, plugins:{ legend:{ display:false } } }
+      });
+      this.surveyAwarenessChart = this.makeChart(this.surveyAwarenessChart, 'surveyAwarenessChart', {
+        type:'bar',
+        data:{ labels:Object.keys(this.selectedState.awareness), datasets:[{ label:'Survey measure (%)', data:Object.values(this.selectedState.awareness) }] },
+        options:{ responsive:true, scales:{ y:{ min:0, max:100, ticks:{ callback:v => v + '%' } } }, plugins:{ legend:{ display:false } } }
+      });
+      this.attitudeChart = this.makeChart(this.attitudeChart, 'attitudeChart', {
+        type:'bar',
+        data:{ labels:Object.keys(this.selectedState.attitudes), datasets:[{ label:'Survey measure (%)', data:Object.values(this.selectedState.attitudes) }] },
+        options:{ responsive:true, scales:{ y:{ min:0, max:100, ticks:{ callback:v => v + '%' } } }, plugins:{ legend:{ display:false } } }
+      });
+      this.surveyHouseholdChart = this.makeChart(this.surveyHouseholdChart, 'surveyHouseholdChart', {
+        type:'bar',
+        data:{ labels:Object.keys(this.selectedState.household), datasets:[{ label:'Survey measure (%)', data:Object.values(this.selectedState.household) }] },
+        options:{ responsive:true, scales:{ y:{ min:0, max:100, ticks:{ callback:v => v + '%' } } }, plugins:{ legend:{ display:false } } }
+      });
+      this.surveyScenarioChart = this.makeChart(this.surveyScenarioChart, 'surveyScenarioChart', {
+        type:'bar',
+        data:{ labels:Object.keys(this.selectedState.scenarios), datasets:[{ label:'Estimated increase in earlier licensure likelihood (%)', data:Object.values(this.selectedState.scenarios) }] },
+        options:{ responsive:true, scales:{ y:{ min:0, max:60, ticks:{ callback:v => v + '%' } } }, plugins:{ legend:{ display:false } } }
+      });
+    },
+
+    renderCompareChart() {
+      const rows = this.stateRows();
+      this.compareChart = this.makeChart(this.compareChart, 'compareChart', {
+        type:'bar',
+        data:{
+          labels:rows.map(d => d.name),
+          datasets:[
+            { label:'Licensed after 18 (%)', data:rows.map(d => d.after18) },
+            { label:'LFI × 100', data:rows.map(d => d.lfi*100) },
+            { label:'MSI × 100', data:rows.map(d => d.msi*100) }
+          ]
+        },
+        options:{ responsive:true, scales:{ y:{ beginAtZero:true } }, plugins:{ legend:{ position:'top' } } }
+      });
+    },
+
+    init() {
+      this.$nextTick(() => {
+        if (window.lucide) lucide.createIcons();
+        this.initMap();
+        this.renderMapCharts();
+      });
+    }
+  }
+}
+
+const fipsToAbbr = {1:'AL',2:'AK',4:'AZ',5:'AR',6:'CA',8:'CO',9:'CT',10:'DE',11:'DC',12:'FL',13:'GA',15:'HI',16:'ID',17:'IL',18:'IN',19:'IA',20:'KS',21:'KY',22:'LA',23:'ME',24:'MD',25:'MA',26:'MI',27:'MN',28:'MS',29:'MO',30:'MT',31:'NE',32:'NV',33:'NH',34:'NJ',35:'NM',36:'NY',37:'NC',38:'ND',39:'OH',40:'OK',41:'OR',42:'PA',44:'RI',45:'SC',46:'SD',47:'TN',48:'TX',49:'UT',50:'VT',51:'VA',53:'WA',54:'WV',55:'WI',56:'WY'};
+const abbrToName = {AL:'Alabama',AK:'Alaska',AZ:'Arizona',AR:'Arkansas',CA:'California',CO:'Colorado',CT:'Connecticut',DE:'Delaware',DC:'District of Columbia',FL:'Florida',GA:'Georgia',HI:'Hawaii',ID:'Idaho',IL:'Illinois',IN:'Indiana',IA:'Iowa',KS:'Kansas',KY:'Kentucky',LA:'Louisiana',ME:'Maine',MD:'Maryland',MA:'Massachusetts',MI:'Michigan',MN:'Minnesota',MS:'Mississippi',MO:'Missouri',MT:'Montana',NE:'Nebraska',NV:'Nevada',NH:'New Hampshire',NJ:'New Jersey',NM:'New Mexico',NY:'New York',NC:'North Carolina',ND:'North Dakota',OH:'Ohio',OK:'Oklahoma',OR:'Oregon',PA:'Pennsylvania',RI:'Rhode Island',SC:'South Carolina',SD:'South Dakota',TN:'Tennessee',TX:'Texas',UT:'Utah',VT:'Vermont',VA:'Virginia',WA:'Washington',WV:'West Virginia',WI:'Wisconsin',WY:'Wyoming'};
+</script>
+</body>
+</html>
